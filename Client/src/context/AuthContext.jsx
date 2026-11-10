@@ -16,14 +16,33 @@ export function AuthProvider({ children }) {
       return
     }
 
-    // Abort if server doesn't respond in 8s
+    // Abort if server doesn't respond in 15s (increased from 8s to
+    // accommodate cold-start on Render free tier after inactivity)
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 8000)
+    const timeout = setTimeout(() => controller.abort(), 15000)
 
     getProfileAPI(controller.signal)
       .then((res) => setUser(res.data ?? res))
-      .catch(() => {
-        localStorage.removeItem('token')
+      .catch((err) => {
+        // Only remove the token when the server explicitly rejects it
+        // (401 Unauthorized / 403 Forbidden / token-related error messages).
+        // Network errors, timeouts, and 5xx errors should NOT delete the
+        // token — the user may still have a valid session and the server
+        // is just temporarily unavailable (e.g., Render cold start).
+        const msg = (err.message || '').toLowerCase()
+        const isAuthError =
+          msg.includes('unauthorized') ||
+          msg.includes('forbidden') ||
+          msg.includes('invalid token') ||
+          msg.includes('jwt') ||
+          msg.includes('token expired') ||
+          msg.includes('not authenticated')
+
+        if (isAuthError) {
+          localStorage.removeItem('token')
+        }
+        // On network/timeout errors we keep the token so the user stays
+        // "logged in" and can retry when the server comes back.
       })
       .finally(() => {
         clearTimeout(timeout)

@@ -51,6 +51,15 @@ const apiFetch = async (url, options = {}, signal = null) => {
     ) {
       msg = 'An unexpected server error occurred. Please try again.'
     }
+
+    // Include status context so AuthContext can distinguish auth rejections
+    // from server errors without parsing response objects.
+    if (response.status === 401) {
+      msg = 'Unauthorized: ' + msg
+    } else if (response.status === 403) {
+      msg = 'Forbidden: ' + msg
+    }
+
     throw new Error(msg)
   }
 

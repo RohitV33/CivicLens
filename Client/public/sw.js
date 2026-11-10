@@ -1,59 +1,32 @@
-const CACHE_NAME = 'civiclens-v1'
-const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/logo.png',
-]
+// Self-destructing service worker.
+// This file replaces the previous caching service worker.
+// When the browser fetches this updated sw.js, it will:
+//   1. Skip waiting to activate immediately
+//   2. Delete ALL caches left by the old service worker
+//   3. Unregister itself so no service worker runs going forward
+//
+// This ensures every user gets fresh assets from Vercel's CDN on every visit.
 
-// Install event - Cache core static assets
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('⚡ [Service Worker] Caching core app shell')
-      return cache.addAll(ASSETS_TO_CACHE)
-    })
-  )
+self.addEventListener('install', () => {
   self.skipWaiting()
 })
 
-// Activate event - Clean up old caches
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            console.log('🧹 [Service Worker] Purging old cache:', cache)
-            return caches.delete(cache)
-          }
-        })
-      )
-    })
-  )
-  self.clients.claim()
-})
+    (async () => {
+      // 1. Delete every cache the old SW created
+      const cacheNames = await caches.keys()
+      await Promise.all(cacheNames.map((name) => caches.delete(name)))
 
-// Fetch event - Network-first strategy with cache fallback
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return
-  if (event.request.url.includes('/api/')) return // Don't cache dynamic API endpoints
+      // 2. Unregister this service worker so it never intercepts fetches again
+      const registration = await self.registration
+      await registration.unregister()
 
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        // Clone and store successful GET responses in cache
-        if (response && response.status === 200 && response.type === 'basic') {
-          const responseToCache = response.clone()
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache)
-          })
-        }
-        return response
+      // 3. Tell all open tabs to reload so they get fresh assets
+      const clients = await self.clients.matchAll({ type: 'window' })
+      clients.forEach((client) => {
+        client.navigate(client.url)
       })
-      .catch(() => {
-        // Fallback to cache when offline
-        return caches.match(event.request)
-      })
+    })()
   )
 })
